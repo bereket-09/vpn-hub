@@ -14,7 +14,7 @@ struct Geo: Codable, Equatable {
     var flag: String { Geo.flag(country) }
     var place: String { [city, country.isEmpty ? "" : countryName(country)].filter { !$0.isEmpty }.joined(separator: ", ") }
     var coord: CLLocationCoordinate2D? { lat.flatMap { la in lon.map { CLLocationCoordinate2D(latitude: la, longitude: $0) } } }
-    /// "AS37133 SAFARICOM TELECOMMUNICATIONS ETHIOPIA PLC" -> "Safaricom Telecommunications Ethiopia"
+    /// "AS64500 EXAMPLE TELECOM NETWORKS PLC" -> "Example Telecom Networks"
     var provider: String {
         var o = org.replacingOccurrences(of: #"^AS\d+\s*"#, with: "", options: .regularExpression)
         o = o.replacingOccurrences(of: #"[,\s]+(PLC|LTD|LLC|INC|S\.?A\.?|GMBH|LIMITED|CORP(ORATION)?)\.?$"#, with: "",
