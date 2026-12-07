@@ -37,7 +37,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleName</key><string>VPN Hub</string>
   <key>CFBundleDisplayName</key><string>VPN Hub</string>
   <key>CFBundleExecutable</key><string>VPN Hub</string>
-  <key>CFBundleIdentifier</key><string>com.bereket09.vpnhub</string>
+  <key>CFBundleIdentifier</key><string>com.rohalabs.vpnhub</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$BUILD</string>
@@ -52,7 +52,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleTypeExtensions</key><array><string>vpnhub</string></array>
   </dict></array>
   <key>CFBundleURLTypes</key><array><dict>
-    <key>CFBundleURLName</key><string>com.bereket09.vpnhub</string>
+    <key>CFBundleURLName</key><string>com.rohalabs.vpnhub</string>
     <key>CFBundleURLSchemes</key><array><string>vpnhub</string></array>
   </dict></array>
 </dict></plist>

@@ -79,7 +79,7 @@ adapters, addresses and traffic. **Public IP and location**: ipify, then ipwho.i
 ```
 Compiles the Swift sources in `mac/` (main, model, store, live, runner, map, landmask, probes, extras, setup),
 generates the icon with `mac/icon.swift`, and creates `~/Applications/VPN Hub.app`
-(bundle id `com.bereket09.vpnhub`, URL scheme `vpnhub://`). It signs with a local code-signing identity named
+(bundle id `com.rohalabs.vpnhub`, URL scheme `vpnhub://`). It signs with a local code-signing identity named
 "TermDeck Local" if present, otherwise ad hoc.
 
 ```bash
@@ -131,10 +131,10 @@ The same folder holds `history.json`, `prefs.json`, `status.json` and `logs/`.
 Set `VPNHUB_DATA_DIR` to use another folder (handy for testing).
 
 **Upgrading from a build with an older bundle id**: the app's settings (notification choices, remembered
-prompt answers) are stored under the bundle id, now `com.bereket09.vpnhub`. Copy them over once and move the
+prompt answers) are stored under the bundle id, now `com.rohalabs.vpnhub`. Copy them over once and move the
 open-at-login item, then reopen VPN Hub:
 ```bash
-defaults export <old-bundle-id> - | defaults import com.bereket09.vpnhub -
+defaults export <old-bundle-id> - | defaults import com.rohalabs.vpnhub -
 rm -f ~/Library/LaunchAgents/<old-bundle-id>.login.plist   # then turn "Open at login" back on in Settings
 ```
 Connections, history and logs live in the folder above and need nothing.

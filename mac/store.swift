@@ -313,7 +313,7 @@ enum Pref {
 // MARK: - Open at login (a LaunchAgent; works for a self-signed app)
 
 enum LoginItem {
-    static let label = "com.bereket09.vpnhub.login"
+    static let label = "com.rohalabs.vpnhub.login"
     static var plist: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/\(label).plist")
     }
