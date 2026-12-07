@@ -1,0 +1,55 @@
+[
+  {
+    "id": "example-wg",
+    "name": "Example Internal",
+    "group": "Work",
+    "client": "WireGuard · example-tunnel",
+    "symbol": "building.2.fill",
+    "tint": ["#5856D6", "#3478F6"],
+    "autoReconnect": true,
+    "exclusive": false,
+    "fullTunnel": true,
+    "splitTunnel": false,
+    "interactive": false,
+    "access": [
+      {"k": "Tunnel", "v": "example-tunnel (WireGuard)"},
+      {"k": "Gateway", "v": "192.0.2.1"}
+    ],
+    "servers": [
+      {"k": "Wiki", "v": "https://wiki.example.com"}
+    ],
+    "links": [
+      {"icon": "book.closed", "title": "Team wiki", "url": "https://wiki.example.com"}
+    ],
+    "people": [
+      {"k": "Config owner", "v": "Your admin"}
+    ],
+    "probe": {"host": "192.0.2.1", "label": "Gateway", "port": 0},
+    "steps": ["Click Connect.", "Disconnect other VPNs first."],
+    "tips": ["Replace this entry with your own."]
+  },
+  {
+    "id": "example-customer",
+    "name": "Example Customer",
+    "group": "Customers",
+    "client": "OpenConnect",
+    "symbol": "antenna.radiowaves.left.and.right",
+    "tint": ["#E12D4B", "#FF6961"],
+    "autoReconnect": false,
+    "exclusive": true,
+    "fullTunnel": false,
+    "splitTunnel": true,
+    "interactive": true,
+    "access": [
+      {"k": "Gateway", "v": "vpn.example.com"}
+    ],
+    "servers": [
+      {"k": "App server", "v": "198.51.100.10"}
+    ],
+    "links": [],
+    "people": [],
+    "probe": {"host": "198.51.100.10", "label": "App server · SSH", "port": 22},
+    "steps": ["Click Connect and answer the prompts."],
+    "tips": ["Passwords never go in this file."]
+  }
+]

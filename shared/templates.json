@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "_doc": "Connection types VPN Hub can drive, shared by the macOS and Windows apps. A VPN in vpns.json picks one with connect.type and fills the fields below. Never put passwords here.",
+  "types": [
+    {
+      "id": "wireguard",
+      "name": "WireGuard",
+      "summary": "Fast, always-on tunnels. Connects silently in the background.",
+      "symbol": "lock.shield.fill",
+      "tint": ["#88171A", "#D33A2C"],
+      "interactive": false,
+      "fields": [
+        { "key": "tunnel", "label": "Tunnel name", "hint": "The tunnel's name in the WireGuard app, e.g. office" },
+        { "key": "config", "label": "Config file", "kind": "file", "optional": true, "hint": "A .conf from your admin; VPN Hub imports it into WireGuard" }
+      ],
+      "mac": {
+        "detect": ["/Applications/WireGuard.app"],
+        "install": { "kind": "appstore", "url": "macappstore://apps.apple.com/app/id1451685025", "note": "WireGuard for macOS is only on the App Store." }
+      },
+      "windows": {
+        "detect": ["%ProgramFiles%\\WireGuard\\wireguard.exe"],
+        "install": { "kind": "winget", "id": "WireGuard.WireGuard" }
+      }
+    },
+    {
+      "id": "warp",
+      "name": "Cloudflare WARP / Zero Trust",
+      "summary": "Cloudflare One. First connect enrols you in your team in the browser.",
+      "symbol": "cloud.fill",
+      "tint": ["#F38020", "#FAAE40"],
+      "interactive": true,
+      "fields": [
+        { "key": "team", "label": "Zero Trust team", "optional": true, "hint": "Team name from your admin, e.g. acme (leave empty for consumer WARP)" }
+      ],
+      "mac": {
+        "detect": ["/Applications/Cloudflare WARP.app", "/usr/local/bin/warp-cli"],
+        "install": { "kind": "pkg", "url": "https://1111-releases.cloudflareclient.com/mac/latest" }
+      },
+      "windows": {
+        "detect": ["%ProgramFiles%\\Cloudflare\\Cloudflare WARP\\warp-cli.exe"],
+        "install": { "kind": "winget", "id": "Cloudflare.Warp" }
+      }
+    },
+    {
+      "id": "openconnect",
+      "name": "OpenConnect",
+      "summary": "One client for Cisco AnyConnect, Ivanti/Pulse, Fortinet, Juniper and GlobalProtect gateways.",
+      "symbol": "network.badge.shield.half.filled",
+      "tint": ["#1F6FEB", "#58A6FF"],
+      "interactive": true,
+      "fields": [
+        { "key": "url", "label": "Gateway URL", "hint": "https://vpn.example.com/group" },
+        { "key": "protocol", "label": "Protocol", "kind": "choice", "choices": ["anyconnect", "pulse", "nc", "fortinet", "gp", "array"], "default": "anyconnect" },
+        { "key": "user", "label": "Username", "optional": true, "hint": "Pre-filled at the prompt; you can change it each time" }
+      ],
+      "mac": {
+        "detect": ["/opt/homebrew/bin/openconnect", "/usr/local/bin/openconnect"],
+        "install": { "kind": "brew", "formula": "openconnect", "note": "Installs Homebrew first if needed (asks for your Mac password)." }
+      },
+      "windows": {
+        "detect": ["%ProgramFiles%\\OpenConnect\\openconnect.exe", "%ProgramFiles%\\OpenConnect-GUI\\openconnect.exe"],
+        "install": { "kind": "page", "url": "https://www.infradead.org/openconnect/packages.html", "note": "Download the OpenConnect Windows installer (it includes the Wintun driver), run it, then press Check again." },
+        "elevated": true
+      }
+    },
+    {
+      "id": "globalprotect",
+      "name": "GlobalProtect",
+      "summary": "Palo Alto Networks. VPN Hub sets the portal and opens the sign-in for you.",
+      "symbol": "globe.badge.chevron.backward",
+      "tint": ["#0F7B3F", "#2EA043"],
+      "interactive": true,
+      "fields": [
+        { "key": "portal", "label": "Portal", "hint": "vpn.example.com" }
+      ],
+      "mac": {
+        "detect": ["/Applications/GlobalProtect.app"],
+        "install": { "kind": "portal", "path": "/global-protect/getmsi.esp?version=none&platform=mac", "page": "/global-protect/getsoftwarepage.esp", "note": "The app comes from your company's portal." }
+      },
+      "windows": {
+        "detect": ["%ProgramFiles%\\Palo Alto Networks\\GlobalProtect\\PanGPA.exe"],
+        "install": { "kind": "portal", "path": "/global-protect/getmsi.esp?version=64&platform=windows", "page": "/global-protect/getsoftwarepage.esp", "note": "The app comes from your company's portal." }
+      }
+    },
+    {
+      "id": "netbird",
+      "name": "NetBird",
+      "summary": "WireGuard mesh with single sign-on. First connect opens the browser.",
+      "symbol": "point.3.connected.trianglepath.dotted",
+      "tint": ["#F68330", "#FFB86B"],
+      "interactive": true,
+      "fields": [
+        { "key": "management", "label": "Management URL", "optional": true, "hint": "https://netbird.example.com:443 (empty = NetBird cloud)" }
+      ],
+      "mac": {
+        "detect": ["/opt/homebrew/bin/netbird", "/usr/local/bin/netbird", "/Applications/NetBird.app"],
+        "install": { "kind": "brew", "formula": "netbirdio/tap/netbird", "after": ["sudo netbird service install", "sudo netbird service start"] }
+      },
+      "windows": {
+        "detect": ["%ProgramFiles%\\NetBird\\netbird.exe"],
+        "install": { "kind": "winget", "id": "Netbird.Netbird" }
+      }
+    },
+    {
+      "id": "app",
+      "name": "Other VPN app",
+      "summary": "Any VPN with its own app (SecoClient, FortiClient, Forcepoint…). VPN Hub opens and closes it and watches whether it runs.",
+      "symbol": "app.connected.to.app.below.fill",
+      "tint": ["#6E7681", "#8B949E"],
+      "interactive": true,
+      "fields": [
+        { "key": "app", "label": "App", "hint": "macOS: app name (SecoClient). Windows: path to the .exe" },
+        { "key": "process", "label": "Process name", "optional": true, "hint": "Used to tell whether it is running; defaults to the app name" }
+      ],
+      "mac": { "install": { "kind": "file", "note": "Get the installer from your admin, then choose it here." } },
+      "windows": { "install": { "kind": "file", "note": "Get the installer from your admin, then choose it here." } }
+    }
+  ]
+}

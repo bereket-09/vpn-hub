@@ -1,0 +1,275 @@
+#!/bin/bash
+# vpnctl: VPN Hub's macOS connection engine. Generic: every setting comes from the
+# connection spec VPN Hub passes in, so nothing here is tied to one company.
+#
+#   vpnctl status  "id|type|key=value|..." [more specs]   -> one "id  state" line each
+#   vpnctl up      "id|type|key=value|..."
+#   vpnctl down    "id|type|key=value|..."
+#   vpnctl install <type> [key=value ...]                 -> installs that client
+#
+# Types: wireguard warp openconnect globalprotect netbird app (see shared/templates.json).
+# Prompts end in ":" so VPN Hub shows them as in-app questions. Passwords are never stored.
+
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+SUDO_PROMPT="Mac password (for sudo): "
+CACHE="$HOME/Library/Caches/VPN Hub"
+mkdir -p "$CACHE"
+
+# ---- spec parsing -------------------------------------------------------------
+ID=""; TYPE=""
+parse() {
+  local IFS='|'; set -- $1
+  ID="$1"; TYPE="$2"; shift 2
+  for kv in "$@"; do
+    local k="${kv%%=*}" v="${kv#*=}"
+    k=$(printf '%s' "$k" | tr -cd 'A-Za-z0-9_')
+    [ -n "$k" ] && printf -v "F_$k" '%s' "$v"
+  done
+}
+f() { local n="F_$1"; printf '%s' "${!n}"; }
+clearf() { for v in $(compgen -v F_); do unset "$v"; done; }
+
+bin() { for p in "$@"; do [ -x "$p" ] && { echo "$p"; return 0; }; done; command -v "$(basename "$1")" 2>/dev/null; }
+OC() { bin /opt/homebrew/bin/openconnect /usr/local/bin/openconnect; }
+NB() { bin /opt/homebrew/bin/netbird /usr/local/bin/netbird /Applications/NetBird.app/Contents/MacOS/netbird; }
+WARP() { bin /usr/local/bin/warp-cli /opt/homebrew/bin/warp-cli "/Applications/Cloudflare WARP.app/Contents/Resources/warp-cli"; }
+has_app() { [ -d "/Applications/$1.app" ] || [ -d "$HOME/Applications/$1.app" ]; }
+
+# ---- status -------------------------------------------------------------------
+st_wireguard() {
+  has_app WireGuard || { echo "WireGuard not installed"; return; }
+  local s; s=$(scutil --nc status "$(f tunnel)" 2>/dev/null | head -1)
+  case "$s" in
+    Connected) echo Connected ;; Connecting) echo "Connecting…" ;;
+    Disconnected) echo Disconnected ;; "") echo "Tunnel $(f tunnel) not found in WireGuard" ;;
+    *) echo "$s" ;;
+  esac
+}
+st_warp() {
+  local w; w=$(WARP) || { echo "WARP not installed"; return; }
+  local s; s=$("$w" --accept-tos status 2>/dev/null)
+  if echo "$s" | grep -q "Status update: Connected"; then echo Connected
+  elif echo "$s" | grep -q "Status update: Connecting"; then echo "Connecting…"
+  elif [ -z "$(f team)" ] || "$w" --accept-tos registration show 2>/dev/null | grep -qi "$(f team)\|Organization"; then echo Disconnected
+  else echo "Not enrolled (team $(f team))"; fi
+}
+st_openconnect() {
+  [ -n "$(OC)" ] || { echo "OpenConnect not installed"; return; }
+  [ -n "$(f url)" ] || { echo "Not set up (no gateway)"; return; }
+  pgrep -f "openconnect.*$(f url)" >/dev/null && echo Connected || echo Disconnected
+}
+st_globalprotect() {
+  has_app GlobalProtect || { echo "GlobalProtect app not installed"; return; }
+  if defaults read /Library/Preferences/com.paloaltonetworks.GlobalProtect.settings 2>/dev/null |
+       grep -q '"tunnel-status" = "*connected'; then echo Connected
+  elif pgrep -qf "GlobalProtect.app/Contents/MacOS/GlobalProtect"; then echo "App open (not connected)"
+  else echo Disconnected; fi
+}
+st_netbird() {
+  local nb; nb=$(NB) || { echo "NetBird not installed"; return; }
+  local out last="$CACHE/$ID.netbird"; out=$("$nb" status 2>/dev/null)
+  if echo "$out" | grep -q "NeedsLogin"; then
+    if grep -qi "pending approval" "$last" 2>/dev/null; then
+      echo "Awaiting approval: signed in $(date -r "$last" '+%d %b %H:%M'); ask your admin to approve, then Connect again"
+    else echo "Disconnected (needs login)"; fi
+  elif echo "$out" | grep -qE "^Management: Connected"; then echo Connected
+  elif echo "$out" | grep -qiE "connect to daemon|daemon (is )?not running|connection refused"; then echo "NetBird service not running"
+  else echo Disconnected; fi
+}
+st_app() {
+  local a; a=$(f app); local p; p=$(f process); p=${p:-$a}
+  has_app "$a" || { echo "$a not installed"; return; }
+  pgrep -qf "$p" && echo "App open" || echo "App closed"
+}
+
+# ---- up -----------------------------------------------------------------------
+up_wireguard() {
+  local conf; conf=$(f config)
+  if ! scutil --nc list 2>/dev/null | grep -q "\"$(f tunnel)\""; then
+    if [ -n "$conf" ] && [ -f "$conf" ]; then
+      echo "Importing $(basename "$conf") into WireGuard: click Allow when macOS asks to add the VPN configuration."
+      open -a WireGuard "$conf"; sleep 6
+    else
+      echo "WireGuard has no tunnel named $(f tunnel). Import your .conf in the WireGuard app (or set Config file in VPN Hub)."
+      open -a WireGuard; exit 1
+    fi
+  fi
+  scutil --nc start "$(f tunnel)"
+}
+up_warp() {
+  local w; w=$(WARP) || { echo "Cloudflare WARP isn't installed. Use Set up → Install."; exit 1; }
+  if [ -n "$(f team)" ] && st_warp | grep -q "Not enrolled"; then
+    echo "First time: enrol in Cloudflare Zero Trust team $(f team)."
+    echo "Sign in in the browser that opens (email + one-time code)."
+    "$w" --accept-tos registration new "$(f team)"
+    read -rp "Press Enter once the browser says you're enrolled... "
+  fi
+  "$w" --accept-tos connect; sleep 3; "$w" --accept-tos status
+}
+up_openconnect() {
+  local oc; oc=$(OC) || { echo "OpenConnect isn't installed. Use Set up → Install."; exit 1; }
+  [ -n "$(f url)" ] || { echo "No gateway URL set for this connection. Edit it (⌘E)."; exit 1; }
+  local def u; def=$(f user)
+  read -rp "Username${def:+ [$def]}: " u; u=${u:-$def}
+  echo "Then: Mac password (sudo) → VPN password → any second factor."
+  sudo -p "$SUDO_PROMPT" "$oc" --protocol="$(f protocol | sed 's/^$/anyconnect/')" --user "$u" "$(f url)"
+}
+up_globalprotect() {
+  has_app GlobalProtect || { echo "Install GlobalProtect first (Set up → Install)."; exit 1; }
+  local portal; portal=$(f portal)
+  defaults read com.paloaltonetworks.GlobalProtect.client PanPortalList 2>/dev/null | grep -q "$portal" ||
+    defaults write com.paloaltonetworks.GlobalProtect.client PanPortalList -array "$portal"
+  launchctl enable gui/$(id -u)/com.paloaltonetworks.gp.pangpa 2>/dev/null
+  launchctl bootstrap gui/$(id -u) /Library/LaunchAgents/com.paloaltonetworks.gp.pangpa.plist 2>/dev/null
+  pgrep -qf 'GlobalProtect.app/Contents/MacOS/GlobalProtect' || sleep 4
+  local r="" attempt
+  for attempt in 1 2 3; do
+    r=$(osascript - "$portal" 2>&1 <<'OSA'
+on run argv
+  set portal to item 1 of argv
+  tell application "System Events"
+    if not (exists process "GlobalProtect") then return "NOPROC"
+    tell process "GlobalProtect"
+      repeat 10 times
+        if exists window 1 then exit repeat
+        try
+          if exists menu bar 2 then
+            if (count of menu bar items of menu bar 2) > 0 then click menu bar item 1 of menu bar 2
+          end if
+        end try
+        delay 1.5
+      end repeat
+      if not (exists window 1) then return "NOWINDOW"
+      if exists button "Get Started" of window 1 then
+        click button "Get Started" of window 1
+        delay 2
+      end if
+      if exists button "Disconnect" of window 1 then return "already connected"
+      if exists pop up button "Portal" of window 1 then
+        set pb to pop up button "Portal" of window 1
+        if value of pb is not portal then
+          click pb
+          delay 0.7
+          try
+            click menu item portal of menu 1 of pb
+          end try
+          delay 0.7
+        end if
+      end if
+      if not (exists button "Connect" of window 1) then return "NOCONNECT"
+      click button "Connect" of window 1
+      return "connecting to " & portal
+    end tell
+  end tell
+end run
+OSA
+)
+    case "$r" in connecting*|"already connected") break ;; *) open -a GlobalProtect; sleep 4 ;; esac
+  done
+  case "$r" in
+    connecting*)         echo "GlobalProtect: $r. Sign in in the window that opens." ;;
+    "already connected") echo "GlobalProtect is already connected." ;;
+    *) echo "Couldn't drive GlobalProtect automatically ($r). Click its globe in the menu bar, choose $portal, Connect."
+       echo "Tip: allow VPN Hub under System Settings → Privacy & Security → Accessibility."
+       open -a GlobalProtect ;;
+  esac
+}
+up_netbird() {
+  local nb; nb=$(NB) || { echo "NetBird isn't installed. Use Set up → Install."; exit 1; }
+  echo "Opens the browser to sign in. A first login may need your admin to approve you."
+  local last="$CACHE/$ID.netbird"
+  if [ -n "$(f management)" ]; then "$nb" up --management-url "$(f management)" 2>&1 | tee "$last"
+  else "$nb" up 2>&1 | tee "$last"; fi
+  grep -qi "pending approval" "$last" && echo && echo ">> Signed in, but your admin still has to approve this device."
+  true
+}
+up_app() {
+  local a; a=$(f app)
+  has_app "$a" || { echo "$a isn't installed. Use Set up → Install and choose its installer."; exit 1; }
+  open -a "$a"; echo "Opened $a. Sign in there; VPN Hub shows it as on while the app runs."
+}
+
+# ---- down ---------------------------------------------------------------------
+down_wireguard()     { scutil --nc stop "$(f tunnel)"; }
+down_warp()          { local w; w=$(WARP) && "$w" --accept-tos disconnect; }
+down_openconnect()   { sudo -p "$SUDO_PROMPT" pkill -INT -f "openconnect.*$(f url)"; }
+down_globalprotect() { launchctl bootout gui/$(id -u) /Library/LaunchAgents/com.paloaltonetworks.gp.pangpa.plist 2>/dev/null
+                       launchctl disable gui/$(id -u)/com.paloaltonetworks.gp.pangpa 2>/dev/null; true; }
+down_netbird()       { local nb; nb=$(NB) && "$nb" down; }
+down_app()           { osascript -e "tell application \"$(f app)\" to quit" 2>/dev/null; true; }
+
+# ---- install ------------------------------------------------------------------
+ensure_brew() {
+  command -v brew >/dev/null && return 0
+  echo "Installing Homebrew (needed for this client). It asks for your Mac password once."
+  # Homebrew's own installer; it calls sudo, which VPN Hub shows as a password prompt.
+  sudo -p "$SUDO_PROMPT" -v || exit 1
+  NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" || exit 1
+  eval "$(/opt/homebrew/bin/brew shellenv 2>/dev/null || /usr/local/bin/brew shellenv)"
+}
+install_pkg_url() {   # url name
+  local tmp; tmp=$(mktemp -d)/"$2.pkg"
+  echo "Downloading $2…"
+  curl -fL --progress-bar -o "$tmp" "$1" || { echo "Download failed: $1"; exit 1; }
+  pkgutil --check-signature "$tmp" | head -3
+  echo "Installing $2 (asks for your Mac password)…"
+  sudo -p "$SUDO_PROMPT" installer -pkg "$tmp" -target / && echo "$2 installed."
+  rm -f "$tmp"
+}
+install_client() {
+  local t="$1"; shift
+  for kv in "$@"; do local k="${kv%%=*}"; printf -v "F_$(printf '%s' "$k" | tr -cd 'A-Za-z0-9_')" '%s' "${kv#*=}"; done
+  case "$t" in
+    wireguard)
+      echo "WireGuard for macOS comes from the App Store. Opening it now: click Get, then come back."
+      open "macappstore://apps.apple.com/app/id1451685025" ;;
+    warp)    install_pkg_url "https://1111-releases.cloudflareclient.com/mac/latest" "Cloudflare WARP" ;;
+    openconnect)
+      ensure_brew; echo "Installing OpenConnect…"; brew install openconnect && echo "OpenConnect installed." ;;
+    netbird)
+      ensure_brew; echo "Installing NetBird…"; brew install netbirdio/tap/netbird || exit 1
+      echo "Starting the NetBird background service (asks for your Mac password)…"
+      sudo -p "$SUDO_PROMPT" netbird service install 2>/dev/null; sudo -p "$SUDO_PROMPT" netbird service start && echo "NetBird installed and running." ;;
+    globalprotect)
+      local portal; portal=$(f portal)
+      [ -n "$portal" ] || { read -rp "Your GlobalProtect portal (e.g. vpn.example.com): " portal; }
+      portal=${portal#https://}; portal=${portal%%/*}
+      local tmp; tmp=$(mktemp -d)/GlobalProtect.pkg
+      echo "Downloading GlobalProtect from $portal…"
+      if curl -fL --progress-bar -o "$tmp" "https://$portal/global-protect/getmsi.esp?version=none&platform=mac" &&
+         [ "$(head -c 4 "$tmp" | xxd -p)" = "78617221" ]; then
+        echo "Installing GlobalProtect (asks for your Mac password)…"
+        sudo -p "$SUDO_PROMPT" installer -pkg "$tmp" -target / && echo "GlobalProtect installed."
+      else
+        echo "That portal doesn't offer a direct download. Opening its download page: get the Mac package and run it."
+        open "https://$portal/global-protect/getsoftwarepage.esp"
+      fi ;;
+    app)
+      local file; file=$(f file)
+      [ -f "$file" ] || { echo "Choose the installer file first."; exit 1; }
+      case "$file" in
+        *.pkg) echo "Installing $(basename "$file") (asks for your Mac password)…"
+               sudo -p "$SUDO_PROMPT" installer -pkg "$file" -target / && echo "Installed." ;;
+        *.dmg) echo "Opening $(basename "$file"): drag the app to Applications."; open "$file" ;;
+        *)     open "$file" ;;
+      esac ;;
+    *) echo "Unknown client type: $t"; exit 1 ;;
+  esac
+}
+
+# ---- main ---------------------------------------------------------------------
+cmd="$1"; shift
+case "$cmd" in
+  status)
+    for spec in "$@"; do
+      clearf; parse "$spec"
+      if declare -F "st_$TYPE" >/dev/null; then printf '%s %s\n' "$ID" "$("st_$TYPE")"
+      else printf '%s %s\n' "$ID" "Unknown type $TYPE"; fi
+    done ;;
+  up|down)
+    parse "$1"
+    declare -F "${cmd}_$TYPE" >/dev/null || { echo "Unknown type $TYPE"; exit 1; }
+    "${cmd}_$TYPE" ;;
+  install) install_client "$@" ;;
+  *) echo "usage: vpnctl status|up|down 'id|type|key=value…' | install <type> [key=value…]"; exit 2 ;;
+esac

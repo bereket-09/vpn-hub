@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>VPN Hub (UI preview)</title>
+  <link rel="stylesheet" href="../ui/style.css">
+</head>
+<body>
+  <!-- UI preview without Windows: fakes the Rust side with sample data (fictional VPNs,
+       documentation IPs, a fake public IP). Run: python3 -m http.server 5180 (from the repo root) then open /windows/dev/ -->
+  <div id="app"><aside id="side"></aside><main id="main"></main></div>
+  <script type="module">
+    const fresh = location.hash === '#fresh';
+    const templates = await (await fetch('../../shared/templates.json')).json();
+    const landmask = await (await fetch('../../shared/landmask.txt')).text();
+    const sample = fresh ? [] : [
+      { id: 'office', name: 'Office', group: 'Company', client: 'WireGuard · office', symbol: 'building.2.fill', tint: ['#5856D6', '#3478F6'], autoReconnect: true, fullTunnel: true, interactive: false,
+        connect: { type: 'wireguard', tunnel: 'office' }, access: [{ k: 'Tunnel', v: 'office (WireGuard)' }, { k: 'Gateway', v: '192.0.2.1' }],
+        servers: [{ k: 'Wiki', v: 'https://wiki.example.com' }, { k: 'Build server', v: '10.20.0.15 port 22 (user deploy)' }, { k: 'Monitoring', v: '10.20.0.40' }],
+        links: [{ icon: 'book.closed', title: 'Team wiki', url: 'https://wiki.example.com' }], people: [{ k: 'IT desk', v: 'it@example.com' }],
+        probe: { host: '192.0.2.1', port: 0, label: 'Gateway' }, steps: ['Click Connect.', 'Disconnect other full-tunnel VPNs first.'], tips: ['Ask IT for your tunnel file if you are new.'] },
+      { id: 'acme', name: 'Acme Corp', group: 'Customers', client: 'OpenConnect · AnyConnect', symbol: 'antenna.radiowaves.left.and.right', tint: ['#E12D4B', '#FF6961'], interactive: true, splitTunnel: true,
+        connect: { type: 'openconnect', url: 'https://vpn.acme.example/partners', protocol: 'anyconnect', user: 'jdoe' }, site: { name: 'Toronto', lat: 43.65, lon: -79.38 },
+        access: [{ k: 'Gateway', v: 'vpn.acme.example' }, { k: 'Username', v: 'jdoe' }, { k: 'Password', v: 'In the team password manager' }],
+        servers: [{ k: 'App server', v: '198.51.100.10 port 22' }, { k: 'Database', v: '198.51.100.20 port 5432' }, { k: 'Portal', v: 'https://portal.acme.example' }],
+        links: [], people: [{ k: 'Network contact', v: 'Sam (Acme IT)' }], probe: { host: '198.51.100.10', port: 22, label: 'App server · SSH' },
+        steps: ['Click Connect and answer the prompts.', 'Approve the push on your phone.'], tips: ['Passwords never go in VPN Hub.'] },
+      { id: 'globex', name: 'Globex', group: 'Customers', client: 'GlobalProtect', symbol: 'globe', tint: ['#0F7B3F', '#2EA043'], interactive: true,
+        connect: { type: 'globalprotect', portal: 'vpn.globex.example' }, site: { name: 'Singapore', lat: 1.35, lon: 103.8 }, access: [], servers: [], links: [], people: [], steps: [], tips: [] },
+      { id: 'mesh', name: 'Lab mesh', group: 'Company', client: 'NetBird', symbol: 'point.3.connected.trianglepath.dotted', tint: ['#F68330', '#FFB86B'], interactive: true,
+        connect: { type: 'netbird', management: 'https://netbird.example.com:443' }, access: [], servers: [], links: [], people: [], steps: [], tips: [] },
+    ];
+    let vpns = sample, status = { office: 'Disconnected', acme: 'Disconnected', globex: 'GlobalProtect not installed', mesh: 'Disconnected' };
+    const listeners = {}, emit = (ch, payload) => (listeners[ch] || []).forEach(f => f({ payload }));
+    const out = (job, text) => emit('job', { kind: 'out', job, data: text });
+    const installed = { wireguard: true, warp: false, openconnect: true, globalprotect: false, netbird: true, app: true };
+    const handlers = {
+      boot: () => ({ vpns, templates, landmask, platform: 'windows', version: '3.1.0', dataDir: 'C:\\Users\\you\\AppData\\Roaming\\VPN Hub', firstRun: fresh, helper: true, prefs: {}, history: [], autostart: true }),
+      status: () => ({ status, helper: true, tunnels: status.acme === 'Connected' ? { acme: { iface: 'OpenConnect', ip: '10.66.4.21', rx: Date.now() / 3 % 1e9, tx: Date.now() / 9 % 1e9 } } : {} }),
+      probe: ({ host }) => host.startsWith('198') ? 140 + Math.round(Math.random() * 60) : 38,
+      detect: ({ kind }) => installed[kind], save_vpns: ({ vpns: v }) => { vpns = v; }, write_file() {}, read_log: () => [], write_log() {},
+      update_tray() {}, notify() {}, open() {}, set_autostart: ({ on }) => on, pick_file: () => null, save_as: () => null,
+      start: ({ job, action, vpn }) => {
+        if (action === 'install') { out(job, `Found ${vpn}\nDownloading...\n`); setTimeout(() => { installed[vpn] = true; out(job, 'Successfully installed\n'); emit('job', { kind: 'exit', job, code: 0 }); }, 1500); return 'started'; }
+        if (action === 'down') { setTimeout(() => { status[job] = 'Disconnected'; out(job, 'Disconnected.\n'); emit('job', { kind: 'exit', job, code: 0 }); }, 700); return 'started'; }
+        out(job, `POST https://vpn.acme.example/partners\nConnected to 198.51.100.1:443\n`);
+        setTimeout(() => out(job, 'Password:'), 600);
+        return 'helper';
+      },
+      input: ({ job, data }) => {
+        out(job, '\n');
+        setTimeout(() => { out(job, 'Got CONNECT response: HTTP/1.1 200 OK\nCSTP connected. DPD 30, Keepalive 20\nEstablished DTLS connection\n'); status[job] = 'Connected'; }, 900);
+      },
+      stop: ({ job }) => { emit('job', { kind: 'exit', job, code: 1 }); },
+    };
+    window.__TAURI__ = {
+      core: { invoke: async (cmd, args) => { if (!(cmd in handlers)) throw new Error('no mock for ' + cmd); return handlers[cmd](args || {}); } },
+      event: { listen: async (ch, f) => { (listeners[ch] ||= []).push(f); return () => {}; } },
+    };
+    // Fake public IP so screenshots never show a real address.
+    const realFetch = window.fetch;
+    window.fetch = (u, ...r) => String(u).includes('ipify') ? Promise.resolve(new Response(JSON.stringify({ ip: '203.0.113.45' })))
+      : String(u).includes('ipwho.is') ? Promise.resolve(new Response(JSON.stringify({ success: true, city: 'Amsterdam', region: 'North Holland', country_code: 'NL', connection: { isp: 'Example ISP' }, latitude: 52.37, longitude: 4.9 })))
+      : realFetch(u, ...r);
+    localStorage.clear();
+    await import('../ui/app.js');
+  </script>
+</body>
+</html>

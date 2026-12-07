@@ -1,0 +1,15 @@
+inv-clean.json
+moba_sessions.py*
+*.bak
+*.orig
+backup-v1/
+legacy/
+icon-preview.png
+vpns.private.json
+.build/
+*.app/
+.DS_Store
+dist/
+windows/node_modules/
+windows/src-tauri/target/
+windows/src-tauri/gen/
