@@ -13,8 +13,8 @@ each VPN answer, draws where your traffic goes on a world map, and keeps each co
 contacts next to it. A setup window installs the VPN clients you need, so new teammates only add their
 connections (or import a profile) and click Connect.
 
-It pairs well with [TermDeck](https://github.com/bereket-09/termdeck), an SSH session manager from the same
-author: connect the VPN in VPN Hub, then open the servers behind it in TermDeck.
+It pairs well with [RohaXterm](https://github.com/bereket-09/RohaXterm) (formerly TermDeck), an SSH session manager from the same
+author: connect the VPN in VPN Hub, then open the servers behind it in RohaXterm.
 
 ![VPN Hub on macOS](docs/screenshots/mac-detail.png)
 
