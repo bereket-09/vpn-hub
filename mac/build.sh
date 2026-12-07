@@ -2,6 +2,7 @@
 # Builds VPN Hub for macOS. Details live in vpns.json (seeded from vpns.default.json).
 #   ./build.sh          your own copy: ~/Applications/VPN Hub.app, seeded with ../vpns.private.json if present
 #   ./build.sh --dist   a copy to hand out: ../dist/VPN Hub.app, no VPNs inside, ad-hoc signed
+#                       (UNIVERSAL=1 also builds for Intel; the release workflow sets it)
 set -e
 cd "$(dirname "$0")"
 DIST=0; [ "${1:-}" = "--dist" ] && DIST=1
@@ -9,8 +10,18 @@ VERSION=$(cat ../VERSION 2>/dev/null || echo 3.1.0)
 BUILD=$(git rev-list --count HEAD 2>/dev/null || echo 1)
 if [ $DIST = 1 ]; then APP="$(cd .. && pwd)/dist/VPN Hub.app"; rm -rf "$APP"; else APP="$HOME/Applications/VPN Hub.app"; fi
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-swiftc -parse-as-library -O main.swift model.swift store.swift live.swift runner.swift map.swift landmask.swift probes.swift extras.swift setup.swift \
-  -o "$APP/Contents/MacOS/VPN Hub"
+SOURCES="main.swift model.swift store.swift live.swift runner.swift map.swift landmask.swift probes.swift extras.swift setup.swift"
+if [ $DIST = 1 ] && [ "${UNIVERSAL:-0}" = 1 ]; then
+  # Release builds (CI): one binary for Apple silicon and Intel Macs.
+  BIN=$(mktemp -d)
+  for ARCH in arm64 x86_64; do
+    swiftc -parse-as-library -O -target $ARCH-apple-macos14 $SOURCES -o "$BIN/$ARCH"
+  done
+  lipo -create "$BIN/arm64" "$BIN/x86_64" -output "$APP/Contents/MacOS/VPN Hub"
+  rm -rf "$BIN"
+else
+  swiftc -parse-as-library -O $SOURCES -o "$APP/Contents/MacOS/VPN Hub"
+fi
 # Real data (gitignored, repo root) wins over the sanitized example.
 SEED=../shared/vpns.example.json; [ -f ../vpns.private.json ] && SEED=../vpns.private.json
 if [ $DIST = 1 ]; then echo "[]" > "$APP/Contents/Resources/vpns.default.json"   # users add their own (setup window)

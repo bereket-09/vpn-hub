@@ -1,14 +1,40 @@
-# VPN Hub
+# VPN Hub: a free VPN manager for Mac and Windows
 
-All your VPNs in one window, on macOS and Windows. VPN Hub connects and disconnects each VPN for you,
-shows live status, warns about route clashes, checks that the servers behind each VPN answer, draws where
-your traffic goes on a world map, and keeps each connection's notes, steps and contacts next to it.
-A setup window installs the VPN clients you need, so new teammates only add their connections (or import a
-profile) and click Connect.
+[![Latest release](https://img.shields.io/github/v/release/bereket-09/vpn-hub?label=download&sort=semver)](https://github.com/bereket-09/vpn-hub/releases/latest)
+[![Platforms](https://img.shields.io/badge/platforms-macOS%2014%2B%20%7C%20Windows%2010%2F11-blue)](https://github.com/bereket-09/vpn-hub/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+**VPN Hub** is a free and open source desktop app that manages **multiple VPN connections** from one window,
+on macOS and Windows. It is a GUI for **OpenConnect** (Cisco AnyConnect, Pulse/Ivanti, Fortinet, Juniper and
+GlobalProtect servers), **WireGuard**, **Cloudflare WARP / Zero Trust**, the **Palo Alto GlobalProtect** app and
+**NetBird**, and it can open and close any other VPN app (FortiClient, SecoClient, ...). It connects and
+disconnects each VPN for you, shows live status, warns about route clashes, checks that the servers behind
+each VPN answer, draws where your traffic goes on a world map, and keeps each connection's notes, steps and
+contacts next to it. A setup window installs the VPN clients you need, so new teammates only add their
+connections (or import a profile) and click Connect.
+
+It pairs well with [TermDeck](https://github.com/bereket-09/termdeck), an SSH session manager from the same
+author: connect the VPN in VPN Hub, then open the servers behind it in TermDeck.
 
 ![VPN Hub on macOS](docs/screenshots/mac-detail.png)
 
-## Features
+## Download
+| Platform | File | |
+|---|---|---|
+| **macOS** 14 Sonoma or newer (Apple silicon and Intel) | `VPN-Hub-<version>-mac.dmg` | [Download from the latest release](https://github.com/bereket-09/vpn-hub/releases/latest) |
+| **Windows** 10 / 11 (x64) | `VPN-Hub-<version>-windows-x64-setup.exe` | [Download from the latest release](https://github.com/bereket-09/vpn-hub/releases/latest) |
+
+Each file has a `.sha256` next to it (`shasum -a 256 -c <file>.sha256` to check it).
+The builds are not signed by Apple or Microsoft yet, so the first open needs one extra click:
+- **macOS**: open the DMG, drag VPN Hub onto Applications, then right-click VPN Hub → Open → Open
+  (or System Settings → Privacy & Security → *Open Anyway*). Only the first time.
+- **Windows**: SmartScreen says "Windows protected your PC": click *More info* → *Run anyway*. The installer
+  asks for admin rights once, to install the VPN Hub Helper service.
+
+You also need the VPN clients for the types you use (OpenConnect, WireGuard, ...); the setup window offers to
+install them. See [Supported VPN clients](#supported-vpn-clients-openconnect-anyconnect-globalprotect-wireguard-warp-netbird).
+
+## Features: one app for all your VPN connections
 - **One list for every VPN**: WireGuard, Cloudflare WARP, OpenConnect (AnyConnect, Pulse/Ivanti, Fortinet,
   GlobalProtect protocols), GlobalProtect, NetBird and any other VPN app.
 - **Connect in the app**: background clients run hidden; when one asks for a password, code or token, the
@@ -34,7 +60,7 @@ profile) and click Connect.
 
 All screenshots use made-up connections, documentation IPs and a fake public IP.
 
-## Supported VPN clients
+## Supported VPN clients (OpenConnect, AnyConnect, GlobalProtect, WireGuard, WARP, NetBird)
 Each connection has a type. The type says which client VPN Hub drives and which details it needs.
 
 | Type | macOS | Windows | Setup installs it with |
@@ -110,11 +136,11 @@ cd windows/src-tauri && VPNHUB_TYPECHECK=1 cargo check --target x86_64-pc-window
 
 ## Releasing
 1. Bump [`VERSION`](VERSION), `windows/package.json` and `windows/src-tauri/tauri.conf.json`.
-2. Build the Mac DMG locally with `mac/package.sh`.
-3. Publish a GitHub release and attach the DMG (`gh release create v3.1.0 dist/VPN-Hub-3.1.0-mac.dmg`).
-4. Publishing the release starts [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds the
-   Windows installer and attaches it to the same release. It only runs on releases (or by hand from the Actions
-   tab), not on every push.
+2. Publish a GitHub release tagged `v<version>` (`gh release create v3.1.0 --notes-file notes.md`).
+3. Publishing the release starts [`.github/workflows/release.yml`](.github/workflows/release.yml). It builds the
+   universal Mac DMG (macOS runner, `UNIVERSAL=1 mac/package.sh`, ad-hoc signed) and the Windows installer, and
+   attaches both with their `.sha256` files to the release. It only runs on releases (or by hand from the
+   Actions tab), not on every push.
 
 ### First open (unsigned builds)
 The builds are not signed yet.
@@ -163,7 +189,7 @@ Gitignored local files: `vpns.private.json`, `inv-clean.json`, `moba_sessions.py
 ## Status
 v3.1.0.
 - The macOS app is in daily use.
-- The Windows app compiles and its UI has been checked in the browser preview; the release workflow builds it, but it has not yet been tried on a real Windows machine.
+- The Windows app compiles and its UI has been checked in the browser preview; the release workflow builds the installer, but it has not yet been tried much on real Windows machines. Bug reports are welcome.
 - There are no automated tests.
 
 ## License
