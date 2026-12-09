@@ -200,51 +200,67 @@ phys_iface() {   # the physical adapter the app goes out through (tunnels skippe
   scutil --nwi | awk '$1 ~ /^en[0-9]+$/ && $2 == ":" {print $1; exit}'
 }
 ether_of() { ifconfig "$1" 2>/dev/null | awk '/^[[:space:]]ether /{print $2; exit}'; }
-clone_mac() {
-  local want iface cur saved="$CACHE/$ID.mac" n
+# A VPN app that checks the MAC address (e.g. SecoClient reports the MAC of the adapter that
+# carries its traffic to the gateway) gets a virtual adapter with that MAC: a fake-ethernet
+# pair bridged onto the physical adapter, with its own address from the router. Only traffic
+# to the VPN gateway goes through it; the real adapter keeps its own MAC and address.
+vpn_gateway() {   # gateway IP the VPN app talks to
+  local g; g=$(f gateway)
+  if [ -z "$g" ] && [ "$(f app)" = "SecoClient" ]; then
+    g=$(grep -h '^GatewayAddress' "$HOME"/.SecoClient/config/*.ini 2>/dev/null | head -1 | sed 's/.*= *//; s/[[:space:]]*$//')
+  fi
+  [ -n "$g" ] || return 1
+  if [[ ! "$g" =~ ^[0-9.]+$ ]]; then g=$(dscacheutil -q host -a name "$g" | awk '/^ip_address:/{print $2; exit}'); fi
+  [ -n "$g" ] && echo "$g"
+}
+free_if() {   # first unused name: free_if feth 70
+  local n=$2; while ifconfig "$1$n" >/dev/null 2>&1; do n=$((n+1)); done; echo "$1$n"
+}
+vnic_up() {
+  local want iface gw st="$CACHE/$ID.vnic" vn vp br ip r n
   want=$(f mac | tr 'A-F-' 'a-f:'); [ -z "$want" ] && return 0
   [[ "$want" =~ ^([0-9a-f]{2}:){5}[0-9a-f]{2}$ ]] || { echo "The MAC address to clone looks wrong: $(f mac)"; exit 1; }
-  iface=$(phys_iface); [ -n "$iface" ] || { echo "No network adapter found to put the MAC address on."; exit 1; }
-  cur=$(ether_of "$iface")
-  [ "$cur" = "$want" ] && { echo "$iface already uses $want."; return 0; }
-  [ -f "$saved" ] || echo "$iface $cur" > "$saved"
-  echo "Putting MAC $want on $iface (its own is $cur). The network drops for a few seconds."
-  sudo -p "$SUDO_PROMPT" -v || { rm -f "$saved"; exit 1; }
-  # Many Ethernet adapters refuse a new MAC while up ("Can't assign requested address"):
-  # try it as is, then with the adapter down. Errors show only if every way fails.
-  local err
-  err=$(sudo -n ifconfig "$iface" ether "$want" 2>&1)
-  if [ "$(ether_of "$iface")" != "$want" ]; then
-    err=$( { sudo -n ifconfig "$iface" down && sudo -n ifconfig "$iface" lladdr "$want"; } 2>&1)
-    sudo -n ifconfig "$iface" up
+  gw=$(vpn_gateway) || { echo "Set the VPN gateway address in VPN Hub (needed to send only that traffic through the cloned MAC)."; exit 1; }
+  vnic_down quiet
+  iface=$(phys_iface)
+  case "$iface" in en*) ;; *) echo "No Ethernet adapter found to add the virtual one to."; exit 1 ;; esac
+  if networksetup -listallhardwareports | awk -v d="$iface" '/^Hardware Port/{p=$0} $2==d{print p}' | grep -q "Wi-Fi"; then
+    echo "$iface is Wi-Fi, which can't carry a second MAC. Plug in Ethernet (a USB adapter is fine) and connect again."; exit 1
   fi
-  [ "$(ether_of "$iface")" = "$want" ] || [ -z "$err" ] || echo "$err"
-  if [ "$(ether_of "$iface")" != "$want" ]; then
-    rm -f "$saved"
-    echo "macOS didn't accept the new MAC on $iface. Wi-Fi often refuses; a USB or Thunderbolt Ethernet adapter works."
-    exit 1
+  echo "Adding a virtual network adapter with MAC $want on $iface's network. $iface keeps its own MAC ($(ether_of "$iface"))."
+  sudo -p "$SUDO_PROMPT" -v || exit 1
+  vn=$(free_if feth 70); vp=$(free_if feth $(( ${vn#feth} + 1 ))); br=$(free_if bridge 70)
+  echo "$vn $vp $br $gw" > "$st"
+  { sudo -n ifconfig "$vn" create && sudo -n ifconfig "$vp" create && sudo -n ifconfig "$vn" peer "$vp" &&
+    sudo -n ifconfig "$vn" lladdr "$want" && sudo -n ifconfig "$vn" up && sudo -n ifconfig "$vp" up &&
+    sudo -n ifconfig "$br" create && sudo -n ifconfig "$br" addm "$iface" addm "$vp" up; } ||
+    { echo "macOS wouldn't set up the virtual adapter."; vnic_down quiet; exit 1; }
+  [ "$(ether_of "$vn")" = "$want" ] || { echo "The virtual adapter didn't take MAC $want."; vnic_down quiet; exit 1; }
+  sudo -n ipconfig set "$vn" DHCP
+  for n in $(seq 1 25); do ip=$(ipconfig getifaddr "$vn" 2>/dev/null) && [ -n "$ip" ] && break; sleep 1; done
+  [ -n "$ip" ] || { echo "The virtual adapter got no address from your router."; vnic_down quiet; exit 1; }
+  r=$(ipconfig getoption "$vn" router 2>/dev/null)
+  sudo -n route -q -n add -host "$gw" "$r" -ifp "$vn" >/dev/null
+  if [ "$(route -n get "$gw" 2>/dev/null | awk '/interface:/{print $2}')" != "$vn" ]; then
+    echo "Couldn't send traffic for $gw through the virtual adapter."; vnic_down quiet; exit 1
   fi
-  for n in $(seq 1 20); do ipconfig getifaddr "$iface" >/dev/null 2>&1 && break; sleep 1; done
-  echo "$iface now uses $want ($(ipconfig getifaddr "$iface" 2>/dev/null || echo 'waiting for an address'))."
+  echo "Traffic to $gw now leaves through $vn (MAC $want, $ip); everything else stays on $iface."
 }
-restore_mac() {
-  local saved="$CACHE/$ID.mac" iface orig
-  [ -f "$saved" ] || return 0
-  read -r iface orig < "$saved"
-  if [ -z "$orig" ] || [ "$(ether_of "$iface")" = "$orig" ]; then rm -f "$saved"; return 0; fi
-  echo "Giving $iface its own MAC back ($orig)."
+vnic_down() {   # vnic_down [quiet]
+  local st="$CACHE/$ID.vnic" vn vp br gw
+  [ -f "$st" ] || return 0
+  read -r vn vp br gw < "$st"
+  [ -n "$1" ] || echo "Removing the virtual adapter $vn."
   sudo -p "$SUDO_PROMPT" -v || return 1
-  sudo -n ifconfig "$iface" ether "$orig" 2>/dev/null
-  if [ "$(ether_of "$iface")" != "$orig" ]; then
-    sudo -n ifconfig "$iface" down; sudo -n ifconfig "$iface" lladdr "$orig"; sudo -n ifconfig "$iface" up
-  fi
-  if [ "$(ether_of "$iface")" = "$orig" ]; then rm -f "$saved"
-  else echo "Couldn't put $orig back on $iface; restarting the Mac restores it."; fi
+  [ -n "$gw" ] && sudo -n route -q -n delete -host "$gw" >/dev/null 2>&1
+  sudo -n ipconfig set "$vn" NONE 2>/dev/null
+  sudo -n ifconfig "$br" destroy 2>/dev/null; sudo -n ifconfig "$vn" destroy 2>/dev/null; sudo -n ifconfig "$vp" destroy 2>/dev/null
+  rm -f "$st"
 }
 up_app() {
   local a; a=$(f app)
   has_app "$a" || { echo "$a isn't installed. Use Set up → Install and choose its installer."; exit 1; }
-  clone_mac
+  vnic_up
   open -a "$a"; echo "Opened $a. Sign in there; VPN Hub shows it as on while the app runs."
 }
 
@@ -255,7 +271,7 @@ down_openconnect()   { sudo -p "$SUDO_PROMPT" pkill -INT -f "^[^ ]*openconnect .
 down_globalprotect() { launchctl bootout gui/$(id -u) /Library/LaunchAgents/com.paloaltonetworks.gp.pangpa.plist 2>/dev/null
                        launchctl disable gui/$(id -u)/com.paloaltonetworks.gp.pangpa 2>/dev/null; true; }
 down_netbird()       { local nb; nb=$(NB) && "$nb" down; }
-down_app()           { osascript -e "tell application \"$(f app)\" to quit" 2>/dev/null; restore_mac; true; }
+down_app()           { osascript -e "tell application \"$(f app)\" to quit" 2>/dev/null; vnic_down; true; }
 
 # ---- install ------------------------------------------------------------------
 ensure_brew() {
