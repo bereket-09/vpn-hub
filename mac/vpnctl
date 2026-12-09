@@ -34,6 +34,11 @@ OC() { bin /opt/homebrew/bin/openconnect /usr/local/bin/openconnect; }
 NB() { bin /opt/homebrew/bin/netbird /usr/local/bin/netbird /Applications/NetBird.app/Contents/MacOS/netbird; }
 WARP() { bin /usr/local/bin/warp-cli /opt/homebrew/bin/warp-cli "/Applications/Cloudflare WARP.app/Contents/Resources/warp-cli"; }
 has_app() { [ -d "/Applications/$1.app" ] || [ -d "$HOME/Applications/$1.app" ]; }
+# Process checks match the program (argv[0]) only. A plain `pgrep -f name` also matches
+# VPN Hub's own up/down jobs, whose command lines contain the same words, so a VPN read
+# as connected while its Disconnect was waiting for the Mac password.
+oc_running() { pgrep -f "^[^ ]*openconnect .*$1" >/dev/null; }
+app_running() { pgrep -qf "^/[^ ]*/$1\.app/Contents/MacOS/[^/]*( |\$)"; }
 
 # ---- status -------------------------------------------------------------------
 st_wireguard() {
@@ -56,7 +61,7 @@ st_warp() {
 st_openconnect() {
   [ -n "$(OC)" ] || { echo "OpenConnect not installed"; return; }
   [ -n "$(f url)" ] || { echo "Not set up (no gateway)"; return; }
-  pgrep -f "openconnect.*$(f url)" >/dev/null && echo Connected || echo Disconnected
+  oc_running "$(f url)" && echo Connected || echo Disconnected
 }
 st_globalprotect() {
   has_app GlobalProtect || { echo "GlobalProtect app not installed"; return; }
@@ -77,9 +82,9 @@ st_netbird() {
   else echo Disconnected; fi
 }
 st_app() {
-  local a; a=$(f app); local p; p=$(f process); p=${p:-$a}
+  local a; a=$(f app); local p; p=$(f process)
   has_app "$a" || { echo "$a not installed"; return; }
-  pgrep -qf "$p" && echo "App open" || echo "App closed"
+  if [ -n "$p" ]; then pgrep -qx "$p"; else app_running "$a"; fi && echo "App open" || echo "App closed"
 }
 
 # ---- up -----------------------------------------------------------------------
@@ -234,7 +239,7 @@ up_app() {
 # ---- down ---------------------------------------------------------------------
 down_wireguard()     { scutil --nc stop "$(f tunnel)"; }
 down_warp()          { local w; w=$(WARP) && "$w" --accept-tos disconnect; }
-down_openconnect()   { sudo -p "$SUDO_PROMPT" pkill -INT -f "openconnect.*$(f url)"; }
+down_openconnect()   { sudo -p "$SUDO_PROMPT" pkill -INT -f "^[^ ]*openconnect .*$(f url)"; }
 down_globalprotect() { launchctl bootout gui/$(id -u) /Library/LaunchAgents/com.paloaltonetworks.gp.pangpa.plist 2>/dev/null
                        launchctl disable gui/$(id -u)/com.paloaltonetworks.gp.pangpa 2>/dev/null; true; }
 down_netbird()       { local nb; nb=$(NB) && "$nb" down; }

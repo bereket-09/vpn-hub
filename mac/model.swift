@@ -122,7 +122,12 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         return j
     }
 
+    /// One status read at a time; a refresh asked for meanwhile runs once the current one ends.
+    private var reading = false, readAgain = false
+
     func refresh() {
+        if reading { readAgain = true; return }
+        reading = true
         DispatchQueue.global(qos: .utility).async {
             var s: [String: String] = [:]
             let list = DispatchQueue.main.sync { vpns }
@@ -130,7 +135,11 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
                 let parts = line.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
                 if parts.count == 2 { s[String(parts[0])] = parts[1].trimmingCharacters(in: .whitespaces) }
             }
-            DispatchQueue.main.async { self.apply(s) }
+            DispatchQueue.main.async {
+                self.apply(s)
+                self.reading = false
+                if self.readAgain { self.readAgain = false; self.refresh() }
+            }
         }
     }
 
@@ -165,7 +174,7 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
 
     private func on(_ map: [String: String], _ id: String) -> Bool {
         let x = (map[id] ?? "").lowercased()
-        return x.hasPrefix("connected") || x.hasPrefix("app open")
+        return x.hasPrefix("connected") || (x.hasPrefix("app open") && !x.contains("not connected"))
     }
 
     /// Connected / dropped / approval events.

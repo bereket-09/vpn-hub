@@ -253,7 +253,13 @@ enum Engine {
         var out = ""
         let modern = list.filter { $0.engineType != nil }
         if !modern.isEmpty, !vpnctl.isEmpty { out += shell([vpnctl, "status"] + modern.map(spec)) }
-        if list.contains(where: { $0.engineType == nil }), hasLegacy { out += "\n" + shell([legacy, "status"]) }
+        if list.contains(where: { $0.engineType == nil }), hasLegacy {
+            // The old script also reports VPNs that now have their own engine settings; drop those
+            // lines, or its view would override the engine's.
+            let own = Set(modern.map(\.id))
+            out += "\n" + shell([legacy, "status"]).split(separator: "\n")
+                .filter { !own.contains(String($0.split(separator: " ").first ?? "")) }.joined(separator: "\n")
+        }
         return out
     }
 }
