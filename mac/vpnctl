@@ -209,10 +209,16 @@ clone_mac() {
   [ "$cur" = "$want" ] && { echo "$iface already uses $want."; return 0; }
   [ -f "$saved" ] || echo "$iface $cur" > "$saved"
   echo "Putting MAC $want on $iface (its own is $cur). The network drops for a few seconds."
-  sudo -p "$SUDO_PROMPT" ifconfig "$iface" ether "$want" || { rm -f "$saved"; exit 1; }
-  if [ "$(ether_of "$iface")" != "$want" ]; then   # some adapters only take it while down
-    sudo -n ifconfig "$iface" down; sudo -n ifconfig "$iface" ether "$want"; sudo -n ifconfig "$iface" up
+  sudo -p "$SUDO_PROMPT" -v || { rm -f "$saved"; exit 1; }
+  # Many Ethernet adapters refuse a new MAC while up ("Can't assign requested address"):
+  # try it as is, then with the adapter down. Errors show only if every way fails.
+  local err
+  err=$(sudo -n ifconfig "$iface" ether "$want" 2>&1)
+  if [ "$(ether_of "$iface")" != "$want" ]; then
+    err=$( { sudo -n ifconfig "$iface" down && sudo -n ifconfig "$iface" lladdr "$want"; } 2>&1)
+    sudo -n ifconfig "$iface" up
   fi
+  [ "$(ether_of "$iface")" = "$want" ] || [ -z "$err" ] || echo "$err"
   if [ "$(ether_of "$iface")" != "$want" ]; then
     rm -f "$saved"
     echo "macOS didn't accept the new MAC on $iface. Wi-Fi often refuses; a USB or Thunderbolt Ethernet adapter works."
@@ -227,7 +233,13 @@ restore_mac() {
   read -r iface orig < "$saved"
   if [ -z "$orig" ] || [ "$(ether_of "$iface")" = "$orig" ]; then rm -f "$saved"; return 0; fi
   echo "Giving $iface its own MAC back ($orig)."
-  sudo -p "$SUDO_PROMPT" ifconfig "$iface" ether "$orig" && rm -f "$saved"
+  sudo -p "$SUDO_PROMPT" -v || return 1
+  sudo -n ifconfig "$iface" ether "$orig" 2>/dev/null
+  if [ "$(ether_of "$iface")" != "$orig" ]; then
+    sudo -n ifconfig "$iface" down; sudo -n ifconfig "$iface" lladdr "$orig"; sudo -n ifconfig "$iface" up
+  fi
+  if [ "$(ether_of "$iface")" = "$orig" ]; then rm -f "$saved"
+  else echo "Couldn't put $orig back on $iface; restarting the Mac restores it."; fi
 }
 up_app() {
   local a; a=$(f app)
