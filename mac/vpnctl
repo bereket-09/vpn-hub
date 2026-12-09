@@ -183,9 +183,51 @@ up_netbird() {
   grep -qi "pending approval" "$last" && echo && echo ">> Signed in, but your admin still has to approve this device."
   true
 }
+# Some gateways (e.g. Huawei SecoClient) only let in a device with a known MAC address. With "mac" set,
+# the app's network adapter wears that address while connected and gets its own back on disconnect.
+phys_iface() {   # the physical adapter the app goes out through (tunnels skipped)
+  [ -n "$(f iface)" ] && { f iface; return; }
+  local i
+  if [ -n "$(f gateway)" ]; then
+    i=$(route -n get "$(f gateway)" 2>/dev/null | awk '/interface:/{print $2}')
+    case "$i" in en*) echo "$i"; return ;; esac
+  fi
+  scutil --nwi | awk '$1 ~ /^en[0-9]+$/ && $2 == ":" {print $1; exit}'
+}
+ether_of() { ifconfig "$1" 2>/dev/null | awk '/^[[:space:]]ether /{print $2; exit}'; }
+clone_mac() {
+  local want iface cur saved="$CACHE/$ID.mac" n
+  want=$(f mac | tr 'A-F-' 'a-f:'); [ -z "$want" ] && return 0
+  [[ "$want" =~ ^([0-9a-f]{2}:){5}[0-9a-f]{2}$ ]] || { echo "The MAC address to clone looks wrong: $(f mac)"; exit 1; }
+  iface=$(phys_iface); [ -n "$iface" ] || { echo "No network adapter found to put the MAC address on."; exit 1; }
+  cur=$(ether_of "$iface")
+  [ "$cur" = "$want" ] && { echo "$iface already uses $want."; return 0; }
+  [ -f "$saved" ] || echo "$iface $cur" > "$saved"
+  echo "Putting MAC $want on $iface (its own is $cur). The network drops for a few seconds."
+  sudo -p "$SUDO_PROMPT" ifconfig "$iface" ether "$want" || { rm -f "$saved"; exit 1; }
+  if [ "$(ether_of "$iface")" != "$want" ]; then   # some adapters only take it while down
+    sudo -n ifconfig "$iface" down; sudo -n ifconfig "$iface" ether "$want"; sudo -n ifconfig "$iface" up
+  fi
+  if [ "$(ether_of "$iface")" != "$want" ]; then
+    rm -f "$saved"
+    echo "macOS didn't accept the new MAC on $iface. Wi-Fi often refuses; a USB or Thunderbolt Ethernet adapter works."
+    exit 1
+  fi
+  for n in $(seq 1 20); do ipconfig getifaddr "$iface" >/dev/null 2>&1 && break; sleep 1; done
+  echo "$iface now uses $want ($(ipconfig getifaddr "$iface" 2>/dev/null || echo 'waiting for an address'))."
+}
+restore_mac() {
+  local saved="$CACHE/$ID.mac" iface orig
+  [ -f "$saved" ] || return 0
+  read -r iface orig < "$saved"
+  if [ -z "$orig" ] || [ "$(ether_of "$iface")" = "$orig" ]; then rm -f "$saved"; return 0; fi
+  echo "Giving $iface its own MAC back ($orig)."
+  sudo -p "$SUDO_PROMPT" ifconfig "$iface" ether "$orig" && rm -f "$saved"
+}
 up_app() {
   local a; a=$(f app)
   has_app "$a" || { echo "$a isn't installed. Use Set up → Install and choose its installer."; exit 1; }
+  clone_mac
   open -a "$a"; echo "Opened $a. Sign in there; VPN Hub shows it as on while the app runs."
 }
 
@@ -196,7 +238,7 @@ down_openconnect()   { sudo -p "$SUDO_PROMPT" pkill -INT -f "openconnect.*$(f ur
 down_globalprotect() { launchctl bootout gui/$(id -u) /Library/LaunchAgents/com.paloaltonetworks.gp.pangpa.plist 2>/dev/null
                        launchctl disable gui/$(id -u)/com.paloaltonetworks.gp.pangpa 2>/dev/null; true; }
 down_netbird()       { local nb; nb=$(NB) && "$nb" down; }
-down_app()           { osascript -e "tell application \"$(f app)\" to quit" 2>/dev/null; true; }
+down_app()           { osascript -e "tell application \"$(f app)\" to quit" 2>/dev/null; restore_mac; true; }
 
 # ---- install ------------------------------------------------------------------
 ensure_brew() {

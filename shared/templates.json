@@ -110,7 +110,8 @@
       "interactive": true,
       "fields": [
         { "key": "app", "label": "App", "hint": "macOS: app name (SecoClient). Windows: path to the .exe" },
-        { "key": "process", "label": "Process name", "optional": true, "hint": "Used to tell whether it is running; defaults to the app name" }
+        { "key": "process", "label": "Process name", "optional": true, "hint": "Used to tell whether it is running; defaults to the app name" },
+        { "key": "mac", "label": "MAC address to clone", "optional": true, "hint": "Only if your admin gave you one. macOS: VPN Hub puts it on your network adapter while connected and gives yours back after." }
       ],
       "mac": { "install": { "kind": "file", "note": "Get the installer from your admin, then choose it here." } },
       "windows": { "install": { "kind": "file", "note": "Get the installer from your admin, then choose it here." } }
